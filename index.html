@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kuiz Perang Badar AI (Tanpa Masa & Bunyi)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/p5.js"></script>
+    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: white; text-align: center; margin: 0; }
+        #canvas-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        #ui-layer { position: absolute; top: 40px; width: 85%; z-index: 10; pointer-events: none; }
+        .card { background: rgba(15, 23, 42, 0.85); padding: 30px; border-radius: 20px; border: 3px solid #38bdf8; box-shadow: 0 0 20px rgba(56, 189, 248, 0.5); }
+        #question { font-size: 1.8rem; margin: 10px 0; min-height: 60px; line-height: 1.4; }
+        #status { font-size: 1.2rem; font-weight: bold; text-transform: uppercase; margin-top: 10px; }
+        .instructions { position: absolute; bottom: 40px; display: flex; width: 100%; justify-content: space-around; }
+        .tilt-box { padding: 15px 30px; border-radius: 12px; border: 3px solid white; font-weight: bold; background: rgba(0,0,0,0.5); }
+        .left { border-color: #f87171; color: #f87171; }
+        .right { border-color: #4ade80; color: #4ade80; }
+        #loading { position: fixed; top:0; left:0; width:100%; height:100%; background: #0f172a; display:flex; flex-direction:column; justify-content:center; align-items:center; z-index:100; }
+    </style>
+</head>
+<body>
+
+<div id="loading">
+    <h2>Mengaktifkan Sensor Kepala...</h2>
+    <p>Sila pastikan kamera dibenarkan (Allow)</p>
+</div>
+
+<div id="canvas-container">
+    <div id="ui-layer">
+        <div class="card">
+            <div id="question-num" style="color: #38bdf8; margin-bottom: 10px;">Soalan 1/15</div>
+            <div id="question">Sila tunggu, soalan sedang dimuatkan...</div>
+            <div id="status">Sedia...</div>
+        </div>
+    </div>
+
+    <div class="instructions">
+        <div class="tilt-box left">SALAH <br> (Kiri)</div>
+        <div id="score-board" style="font-size: 2rem; font-weight: bold;">Skor: 0</div>
+        <div class="tilt-box right">BETUL <br> (Kanan)</div>
+    </div>
+</div>
+
+<script>
+    let video;
+    let poseNet;
+    let poses = [];
+    let currentIdx = 0;
+    let score = 0;
+    let canAnswer = false;
+    let tiltThreshold = 35; // Kecekapan sensor (laraskan jika perlu)
+
+    const questions = [
+        { q: "Perang Badar berlaku pada 17 Ramadan 2H.", a: "right" },
+        { q: "Bilangan tentera Islam adalah 1,000 orang.", a: "left" },
+        { q: "Tentera musyrikin diketuai oleh Abu Jahal.", a: "right" },
+        { q: "Perang ini berlaku kerana rampasan harta di Makkah.", a: "right" },
+        { q: "Allah membantu dengan menghantar ribuan malaikat.", a: "right" },
+        { q: "Bilangan tentera Quraisy ialah 313 orang.", a: "left" },
+        { q: "Nabi Muhammad SAW memimpin sendiri peperangan ini.", a: "right" },
+        { q: "Perang Badar dimenangi oleh pihak musyrikin.", a: "left" },
+        { q: "Strategi menguasai perigi air digunakan oleh Islam.", a: "right" },
+        { q: "Nama 'Badar' diambil sempena nama tempat/lembah.", a: "right" },
+        { q: "Umat Islam kalah dalam peperangan ini.", a: "left" },
+        { q: "Abu Sufyan ketua kafilah dagang yang dikejar.", a: "right" },
+        { q: "Iman adalah kunci kemenangan tentera Islam.", a: "right" },
+        { q: "Tawanan perang wajib mengajar membaca untuk bebas.", a: "right" },
+        { q: "Perang Badar berlaku pada tahun ke-5 Hijrah.", a: "left" }
+    ];
+
+    function setup() {
+        let cnv = createCanvas(640, 480);
+        cnv.parent('canvas-container');
+        
+        video = createCapture(VIDEO);
+        video.size(width, height);
+        video.hide();
+
+        poseNet = ml5.poseNet(video, () => {
+            document.getElementById('loading').style.display = 'none';
+            showQuestion();
+        });
+        
+        poseNet.on('pose', (results) => { poses = results; });
+    }
+
+    function draw() {
+        // Paparan Mirror
+        translate(width, 0);
+        scale(-1, 1);
+        image(video, 0, 0, width, height);
+        
+        if (poses.length > 0 && canAnswer) {
+            detectTilt();
+        }
+    }
+
+    function detectTilt() {
+        let keypoints = poses[0].pose.keypoints;
+        let leftEye = keypoints[1].position;
+        let rightEye = keypoints[2].position;
+        let diffY = leftEye.y - rightEye.y;
+
+        if (diffY > tiltThreshold) {
+            submitAnswer("right"); // Condong Kanan
+        } else if (diffY < -tiltThreshold) {
+            submitAnswer("left"); // Condong Kiri
+        }
+    }
+
+    function showQuestion() {
+        if (currentIdx >= questions.length) {
+            finishGame();
+            return;
+        }
+        canAnswer = true;
+        document.getElementById('question-num').innerText = `Soalan ${currentIdx + 1} / ${questions.length}`;
+        document.getElementById('question').innerText = questions[currentIdx].q;
+        document.getElementById('status').innerText = "Condongkan kepala anda...";
+        document.getElementById('status').style.color = "white";
+    }
+
+    function submitAnswer(direction) {
+        canAnswer = false;
+        let correctDir = questions[currentIdx].a;
+        let statusEl = document.getElementById('status');
+
+        if (direction === correctDir) {
+            score++;
+            statusEl.innerText = "TEPAT! 🎉";
+            statusEl.style.color = "#4ade80";
+        } else {
+            statusEl.innerText = "KURANG TEPAT ❌";
+            statusEl.style.color = "#f87171";
+        }
+
+        document.getElementById('score-board').innerText = `Skor: ${score}`;
+
+        // Rehat 2 saat sebelum soalan seterusnya
+        setTimeout(() => {
+            currentIdx++;
+            showQuestion();
+        }, 2000);
+    }
+
+    function finishGame() {
+        document.getElementById('question-num').innerText = "TAHNIAH!";
+        document.getElementById('question').innerHTML = `Permainan Tamat.<br>Skor Akhir: ${score} / ${questions.length}`;
+        document.getElementById('status').innerText = "Anda hebat dalam Sirah!";
+    }
+</script>
+</body>
+</html>
